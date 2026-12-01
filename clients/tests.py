@@ -89,27 +89,75 @@ class RPInitiatedLogoutTests(LogoutTestCase):
         self.assertEqual(response.url, f"{POST_LOGOUT_URI}?state=abc")
         self.assertLoggedOut()
 
-    def test_logout_revokes_tokens_in_every_app(self):
+    def test_logout_revokes_only_that_apps_tokens(self):
+        billing = self.sign_in_to_billing()
+        crm = self.sign_in_to_crm()
+        self.rp_logout(id_token_hint=billing["id_token"])
+        self.assertFalse(get_access_token_model().objects.filter(user=self.user, application=self.billing).exists())
+        self.assertFalse(get_id_token_model().objects.filter(user=self.user, application=self.billing).exists())
+        # CRM keeps working: its access token and refresh token are untouched.
+        response = self.client.get(
+            reverse("oauth2_provider:user-info"), HTTP_AUTHORIZATION=f"Bearer {crm['access_token']}"
+        )
+        self.assertEqual(response.status_code, 200)
+        refreshed = self.client.post(
+            reverse("oauth2_provider:token"),
+            {"grant_type": "refresh_token", "refresh_token": crm["refresh_token"],
+             "client_id": "crm", "client_secret": CRM_SECRET},
+        )
+        self.assertEqual(refreshed.status_code, 200)
+
+    def test_logout_notifies_only_that_app(self):
+        billing = self.sign_in_to_billing()
+        self.sign_in_to_crm()
+        self.rp_logout(id_token_hint=billing["id_token"])
+        self.assertEqual(
+            list(BackchannelLogoutDelivery.objects.values_list("application__client_id", flat=True)),
+            ["billing"],
+        )
+
+    def test_idp_session_kept_while_signed_in_to_another_app(self):
+        billing = self.sign_in_to_billing()
+        self.sign_in_to_crm()
+        response = self.rp_logout(
+            id_token_hint=billing["id_token"], post_logout_redirect_uri=POST_LOGOUT_URI, state="abc"
+        )
+        self.assertEqual(response.url, f"{POST_LOGOUT_URI}?state=abc")
+        self.assertLoggedIn()
+        # Signing in to Billing again needs no password.
+        code, verifier = self.get_code()
+        self.assertEqual(self.exchange(code, verifier).status_code, 200)
+
+    def test_idp_session_ends_when_leaving_the_last_app(self):
+        billing = self.sign_in_to_billing()
+        crm = self.sign_in_to_crm()
+        self.rp_logout(id_token_hint=billing["id_token"])
+        self.assertLoggedIn()
+        self.rp_logout(id_token_hint=crm["id_token"])
+        self.assertLoggedOut()  # no app left: next sign-in needs a password
+
+    def test_global_logout_revokes_tokens_in_every_app(self):
         self.sign_in_to_billing()
         tokens = self.sign_in_to_crm()
-        self.rp_logout(id_token_hint=tokens["id_token"])
+        self.rp_logout(id_token_hint=tokens["id_token"], logout_scope="global")
+        self.assertLoggedOut()
         self.assertFalse(get_access_token_model().objects.filter(user=self.user).exists())
         self.assertFalse(get_id_token_model().objects.filter(user=self.user).exists())
         self.assertFalse(
             get_refresh_token_model().objects.filter(user=self.user, revoked__isnull=True).exists()
         )
 
-    def test_logout_notifies_every_signed_in_app(self):
+    def test_global_logout_notifies_every_signed_in_app(self):
         tokens = self.sign_in_to_billing()
         self.sign_in_to_crm()
-        self.rp_logout(id_token_hint=tokens["id_token"], post_logout_redirect_uri=POST_LOGOUT_URI)
+        self.rp_logout(id_token_hint=tokens["id_token"], logout_scope="global")
         deliveries = BackchannelLogoutDelivery.objects.all()
         self.assertEqual({d.application.client_id for d in deliveries}, {"billing", "crm"})
         self.assertTrue(all(d.subject == str(self.user.pk) for d in deliveries))
 
-    def test_apps_the_user_never_signed_into_are_not_notified(self):
+    def test_global_logout_skips_apps_the_user_never_signed_into(self):
         tokens = self.sign_in_to_billing()
-        self.rp_logout(id_token_hint=tokens["id_token"])
+        self.rp_logout(id_token_hint=tokens["id_token"], logout_scope="global")
         self.assertEqual(
             list(BackchannelLogoutDelivery.objects.values_list("application__client_id", flat=True)),
             ["billing"],
@@ -137,6 +185,11 @@ class RPInitiatedLogoutTests(LogoutTestCase):
         self.assertTrue(response.url.startswith(f"{settings.FRONTEND_URL}/logout/confirm?"))
         self.assertIn("client_id=billing", response.url)
         self.assertLoggedIn()
+
+    def test_confirm_page_keeps_global_scope(self):
+        self.client.force_login(self.user)
+        response = self.rp_logout(client_id=CLIENT_ID, logout_scope="global")
+        self.assertIn("logout_scope=global", response.url)
 
     def test_confirmed_logout_via_post(self):
         self.client.force_login(self.user)

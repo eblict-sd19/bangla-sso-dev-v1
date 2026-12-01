@@ -230,7 +230,7 @@ OAUTH2_PROVIDER = {
     "OIDC_RP_INITIATED_LOGOUT_ALWAYS_PROMPT": False,       # skip prompt when id_token_hint proves the request
     "OIDC_RP_INITIATED_LOGOUT_STRICT_REDIRECT_URIS": True,
     "OIDC_RP_INITIATED_LOGOUT_ACCEPT_EXPIRED_TOKENS": True, # ID tokens live 10 min; logout may come later
-    "OIDC_RP_INITIATED_LOGOUT_DELETE_TOKENS": True,
+    "OIDC_RP_INITIATED_LOGOUT_DELETE_TOKENS": False,      # we revoke tokens ourselves (per app)
 }
 
 # Needed so our own models can reference DOT's (swappable) Application model.

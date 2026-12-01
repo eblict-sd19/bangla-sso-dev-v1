@@ -23,13 +23,16 @@ def applications_signed_in(user):
     return get_application_model().objects.filter(pk__in=app_ids)
 
 
-def revoke_oauth_tokens(user):
-    """Revoke every refresh, access, and ID token issued to this user, in all apps."""
-    for refresh_token in get_refresh_token_model().objects.filter(user=user, revoked__isnull=True):
+def revoke_oauth_tokens(user, application=None):
+    """Revoke the user's refresh, access, and ID tokens: in one app, or in all apps if none given."""
+    scope = {"user": user}
+    if application is not None:
+        scope["application"] = application
+    for refresh_token in get_refresh_token_model().objects.filter(**scope, revoked__isnull=True):
         refresh_token.revoke()  # also revokes its access token
-    for access_token in get_access_token_model().objects.filter(user=user):
+    for access_token in get_access_token_model().objects.filter(**scope):
         access_token.revoke()
-    get_id_token_model().objects.filter(user=user).delete()
+    get_id_token_model().objects.filter(**scope).delete()
 
 
 def end_sso_session(user):
@@ -37,3 +40,9 @@ def end_sso_session(user):
     applications = list(applications_signed_in(user))
     revoke_oauth_tokens(user)
     enqueue_backchannel_logouts(user, applications)
+
+
+def end_app_session(user, application):
+    """Sign the user out of ONE client app; their sessions in other apps stay active."""
+    revoke_oauth_tokens(user, application)
+    enqueue_backchannel_logouts(user, [application])  # ends that app's sessions on other devices too
