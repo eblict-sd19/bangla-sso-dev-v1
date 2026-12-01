@@ -16,5 +16,45 @@ services:
       timeout: 3s
       retries: 10
 
+  # Django SSO backend on 127.0.0.1:8000. Host networking keeps the addresses in
+  # .env working unchanged: the database at 127.0.0.1:5432, the SSO frontend
+  # proxying to 127.0.0.1:8000, and client back-channel URIs on localhost.
+  backend:
+    build: .
+    image: sso-backend
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      db:
+        condition: service_healthy
+    # settings.py reads .env itself (python-dotenv). It is mounted, not passed
+    # through Compose, so values containing "$" stay intact.
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./keys:/app/keys:ro
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py runserver 127.0.0.1:8000 --noreload"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/o/.well-known/openid-configuration', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # Delivers back-channel logout tokens to client apps (the outbox).
+  backchannel-worker:
+    build: .
+    image: sso-backend
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./.env:/app/.env:ro
+      - ./keys:/app/keys:ro
+    command: python manage.py send_backchannel_logouts --loop
+
 volumes:
   pgdata:

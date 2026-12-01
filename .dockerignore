@@ -1,0 +1,11 @@
+# Secrets are mounted at runtime (docker-compose.yml), never baked into the image.
+.env
+.env.*
+keys/
+*.pem
+.venv/
+__pycache__/
+*.pyc
+staticfiles/
+.git/
+.vscode/
