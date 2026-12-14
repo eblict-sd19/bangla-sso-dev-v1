@@ -6,3 +6,6 @@ argon2-cffi>=23.1
 djangorestframework>=3.16
 django-axes>=9.0
 requests>=2.31
+authlib>=1.6
+joserfc>=1.0
+Pillow>=11.0

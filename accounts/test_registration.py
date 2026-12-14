@@ -6,7 +6,7 @@ from unittest import mock
 from django.conf import settings
 from django.core import mail
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, get_application_model, get_refresh_token_model
@@ -41,6 +41,7 @@ class RegistrationTests(AccountFlowTestCase):
     def register(self, email="new@example.com", password=PASSWORD, **extra):
         return self.post("register", {"email": email, "password": password, **extra})
 
+    @override_settings(EMAIL_VERIFICATION_REQUIRED=True)
     def test_register_creates_unverified_user_and_sends_verification_email(self):
         response = self.register(email="New@Example.com", first_name="Nina")
         self.assertEqual(response.status_code, 202)
@@ -70,6 +71,7 @@ class RegistrationTests(AccountFlowTestCase):
         response = self.register(email="johnathan.smithers@example.com", password="johnathan.smithers")
         self.assertEqual(response.status_code, 400)
 
+    @override_settings(EMAIL_VERIFICATION_REQUIRED=True)
     def test_unverified_user_cannot_log_in(self):
         self.register()
         response = self.login("new@example.com", PASSWORD)
@@ -77,12 +79,25 @@ class RegistrationTests(AccountFlowTestCase):
         self.assertEqual(response.json()["errors"]["__all__"][0]["code"], "email_unverified")
         self.assertNotIn("_auth_user_id", self.client.session)
 
+    def test_without_verification_user_can_log_in_right_away(self):
+        response = self.register()
+        self.assertEqual(response.status_code, 202)
+        self.assertIn("You can now sign in", response.json()["detail"])
+        self.assertEqual(len(mail.outbox), 0)  # no verification email
+        self.assertEqual(self.login("new@example.com", PASSWORD).status_code, 200)
+
+    def test_without_verification_email_stays_marked_unverified(self):
+        # Client apps see email_verified=false in the ID token and can decide what to trust.
+        self.register()
+        self.assertFalse(User.objects.get(email="new@example.com").email_verified)
+
     def test_sign_up_is_rate_limited(self):
         for i in range(5):
             self.assertEqual(self.register(email=f"user{i}@example.com").status_code, 202)
         self.assertEqual(self.register(email="user99@example.com").status_code, 429)
 
 
+@override_settings(EMAIL_VERIFICATION_REQUIRED=True)
 class EmailVerificationTests(AccountFlowTestCase):
     def setUp(self):
         super().setUp()

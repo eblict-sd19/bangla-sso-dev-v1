@@ -211,6 +211,8 @@ OAUTH2_PROVIDER = {
         "openid": "Sign you in",
         "profile": "See your name",
         "email": "See your email address",
+        "phone": "See your phone number",
+        "address": "See your address",
     },
     "DEFAULT_SCOPES": ["openid"],
 
@@ -254,5 +256,14 @@ EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True") == "True"
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "SSO <no-reply@localhost>")
 
+# --- Continue with Google ---
+# Off until both are set. Create the OAuth client in Google Cloud Console (Web application)
+# and add GOOGLE_REDIRECT_URI to its "Authorized redirect URIs".
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", f"{FRONTEND_URL}/api/auth/google/callback/")
+
 PASSWORD_RESET_TIMEOUT = 60 * 60          # reset links valid for 1 hour
 EMAIL_VERIFICATION_MAX_AGE = 60 * 60 * 24  # verification links valid for 24 hours
+# Off: new accounts can sign in right away (no verification email). Set to True to require it again.
+EMAIL_VERIFICATION_REQUIRED = os.environ.get("EMAIL_VERIFICATION_REQUIRED", "False") == "True"
