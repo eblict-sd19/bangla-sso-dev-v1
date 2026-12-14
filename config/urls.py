@@ -16,8 +16,11 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import include, path, re_path
+from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 from oauth2_provider import views as oauth2_views
 from clients.views import SSOLogoutView
+
+from . import api_docs  # noqa: F401  (registers the Swagger descriptions)
 
 # Only the endpoints an OIDC provider needs. django-oauth-toolkit's default
 # urls.py also exposes self-service app registration pages, which would let ANY
@@ -40,6 +43,12 @@ oauth2_urlpatterns = [
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/auth/", include("accounts.urls")),
+    path("api/admin/", include("dashboard.urls")),
+    path("api/clients/", include("clients.urls")),  # called by client services, server to server
+    # API docs (staff only)
+    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
     path("o/", include((oauth2_urlpatterns, "oauth2_provider"))),
 ]
 

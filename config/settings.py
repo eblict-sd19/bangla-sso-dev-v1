@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     "axes",
     "oauth2_provider",
     "clients",
+    "dashboard",
+    "drf_spectacular",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -164,10 +166,26 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_THROTTLE_RATES": {
         "auth-email": "5/hour",    # endpoints that send email
         "auth-token": "30/hour",   # endpoints that check emailed tokens
     },
+}
+
+# --- API docs (Swagger) at /api/docs/ ---
+SPECTACULAR_SETTINGS = {
+    "TITLE": "SSO Identity Provider API",
+    "DESCRIPTION": (
+        "Auth API (/api/auth/), admin dashboard API (/api/admin/) and the client services API (/api/clients/). "
+        "OIDC endpoints (/o/...) are described by /o/.well-known/openid-configuration."
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SCHEMA_PATH_PREFIX": "/api/",
+    "SERVE_PERMISSIONS": ["dashboard.permissions.IsAdmin"],  # staff only: log in first
+    "COMPONENT_SPLIT_REQUEST": True,
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": True, "displayRequestDuration": True},
 }
 
 # --- Brute-force protection (django-axes) ---
@@ -177,6 +195,7 @@ AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
 AXES_RESET_ON_SUCCESS = True
 AXES_USERNAME_CALLABLE = "accounts.axes.get_axes_username"
 AXES_LOCKOUT_CALLABLE = "accounts.axes.lockout_response"
+AXES_ENABLE_ACCESS_FAILURE_LOG = True   # keep a history of failed logins for the admin dashboard
 AXES_USERNAME_FORM_FIELD = "username"   # Django's auth form always uses "username", even for email login
 
 
@@ -211,6 +230,8 @@ OAUTH2_PROVIDER = {
         "openid": "Sign you in",
         "profile": "See your name",
         "email": "See your email address",
+        "phone": "See your phone number",
+        "address": "See your address",
     },
     "DEFAULT_SCOPES": ["openid"],
 
@@ -221,6 +242,11 @@ OAUTH2_PROVIDER = {
     "ID_TOKEN_EXPIRE_SECONDS": 600,
     "REFRESH_TOKEN_EXPIRE_SECONDS": 60 * 60 * 24 * 14,  # 14 days
     "ROTATE_REFRESH_TOKEN": True,
+    # Access tokens are signed JWTs (RFC 9068) that apps' APIs verify with the JWKS.
+    # Refresh tokens must stay random: oauthlib reuses the access-token generator
+    # for them unless one is set.
+    "ACCESS_TOKEN_GENERATOR": "accounts.access_tokens.jwt_access_token_generator",
+    "REFRESH_TOKEN_GENERATOR": "oauthlib.oauth2.rfc6749.tokens.random_token_generator",
 
     "ALLOWED_REDIRECT_URI_SCHEMES": ["http", "https"] if DEBUG else ["https"],
 
@@ -254,5 +280,14 @@ EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True") == "True"
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "SSO <no-reply@localhost>")
 
+# --- Continue with Google ---
+# Off until both are set. Create the OAuth client in Google Cloud Console (Web application)
+# and add GOOGLE_REDIRECT_URI to its "Authorized redirect URIs".
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", f"{FRONTEND_URL}/api/auth/google/callback/")
+
 PASSWORD_RESET_TIMEOUT = 60 * 60          # reset links valid for 1 hour
 EMAIL_VERIFICATION_MAX_AGE = 60 * 60 * 24  # verification links valid for 24 hours
+# Off: new accounts can sign in right away (no verification email). Set to True to require it again.
+EMAIL_VERIFICATION_REQUIRED = os.environ.get("EMAIL_VERIFICATION_REQUIRED", "False") == "True"

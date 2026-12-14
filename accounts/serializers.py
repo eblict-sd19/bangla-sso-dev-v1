@@ -6,10 +6,21 @@ from .models import User
 
 
 class UserSerializer(serializers.ModelSerializer):
+    picture = serializers.CharField(source="picture_url", read_only=True)
+
     class Meta:
         model = User
-        fields = ("id", "email", "first_name", "last_name", "email_verified")
+        fields = ("id", "email", "first_name", "last_name", "email_verified", "phone_number", "address", "picture")
         read_only_fields = fields
+
+
+class ProfileUpdateSerializer(serializers.ModelSerializer):
+    """What a user may change about themselves. Email and password have their own flows."""
+
+    class Meta:
+        model = User
+        fields = ("first_name", "last_name", "phone_number", "address")
+        extra_kwargs = {field: {"required": False} for field in fields}
 
 
 class NormalizedEmailField(serializers.EmailField):

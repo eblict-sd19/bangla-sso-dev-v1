@@ -31,6 +31,14 @@ class LoginTests(AuthAPITestCase):
         self.assertEqual(response.json()["user"]["email"], "alice@example.com")
         self.assertIn("_auth_user_id", self.client.session)
 
+    def test_login_records_password_method(self):
+        self.login("alice@example.com", PASSWORD)
+        self.assertEqual(User.objects.get(email="alice@example.com").last_login_method, "password")
+
+    def test_failed_login_does_not_change_method(self):
+        self.login("alice@example.com", "wrong-password")
+        self.assertEqual(User.objects.get(email="alice@example.com").last_login_method, "")
+
     def test_response_never_exposes_sensitive_fields(self):
         user = self.login("alice@example.com", PASSWORD).json()["user"]
         for field in ("password", "is_staff", "is_superuser"):
@@ -131,3 +139,62 @@ class SessionEndpointTests(AuthAPITestCase):
         response = self.client.post(reverse("accounts:logout"))
         self.assertEqual(response.status_code, 204)
         self.assertEqual(self.client.get(reverse("accounts:me")).status_code, 401)
+
+
+class SingleAdminRoleTests(TestCase):
+    """is_staff and is_superuser are one role: they always stay equal."""
+
+    def test_creating_staff_makes_superuser(self):
+        user = User.objects.create_user("a@example.com", PASSWORD, is_staff=True)
+        self.assertTrue(user.is_superuser)
+
+    def test_creating_superuser_flag_makes_staff(self):
+        user = User.objects.create_user("b@example.com", PASSWORD, is_superuser=True)
+        self.assertTrue(user.is_staff)
+
+    def test_promoting_with_either_flag(self):
+        for flag in ("is_staff", "is_superuser"):
+            user = User.objects.create_user(f"{flag}@example.com", PASSWORD)
+            user = User.objects.get(pk=user.pk)
+            setattr(user, flag, True)
+            user.save()
+            user.refresh_from_db()
+            self.assertTrue(user.is_staff and user.is_superuser)
+
+    def test_demoting_with_either_flag(self):
+        for flag in ("is_staff", "is_superuser"):
+            user = User.objects.create_superuser(f"{flag}@example.com", PASSWORD)
+            user = User.objects.get(pk=user.pk)
+            setattr(user, flag, False)
+            user.save()
+            user.refresh_from_db()
+            self.assertFalse(user.is_staff or user.is_superuser)
+
+    def test_update_fields_saves_both_flags(self):
+        user = User.objects.get(pk=User.objects.create_user("c@example.com", PASSWORD).pk)
+        user.is_staff = True
+        user.save(update_fields=["is_staff"])
+        user.refresh_from_db()
+        self.assertTrue(user.is_superuser)
+
+    def test_database_rejects_mismatched_flags(self):
+        from django.db import IntegrityError, transaction
+
+        user = User.objects.create_user("d@example.com", PASSWORD)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            User.objects.filter(pk=user.pk).update(is_staff=True)  # bypasses save()
+
+
+class AdminEmailReadOnlyTests(TestCase):
+    def test_django_admin_cannot_change_an_email(self):
+        admin_user = User.objects.create_user("root@example.com", "pw-123456789", is_staff=True)
+        target = User.objects.create_user("bob@example.com", "pw-123456789")
+        self.client.force_login(admin_user)
+        url = reverse("admin:accounts_user_change", args=[target.pk])
+        page = self.client.get(url)
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, 'name="email"')
+        self.client.post(url, {"email": "evil@example.com", "first_name": "Bob", "is_active": "on",
+                               "date_joined_0": "2026-01-01", "date_joined_1": "00:00:00"})
+        target.refresh_from_db()
+        self.assertEqual(target.email, "bob@example.com")

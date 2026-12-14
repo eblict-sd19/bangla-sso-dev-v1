@@ -46,3 +46,17 @@ def end_app_session(user, application):
     """Sign the user out of ONE client app; their sessions in other apps stay active."""
     revoke_oauth_tokens(user, application)
     enqueue_backchannel_logouts(user, [application])  # ends that app's sessions on other devices too
+
+
+def end_idp_sessions(user):
+    """
+    Delete the user's IdP browser sessions, so they can't silently sign back in to apps.
+    Scans active sessions (Django doesn't index sessions by user): fine for an admin action.
+    """
+    from django.contrib.sessions.models import Session
+    from django.utils import timezone
+
+    user_id = str(user.pk)
+    for session in Session.objects.filter(expire_date__gt=timezone.now()).iterator():
+        if session.get_decoded().get("_auth_user_id") == user_id:
+            session.delete()
