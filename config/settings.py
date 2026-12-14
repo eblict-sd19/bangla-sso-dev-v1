@@ -242,6 +242,11 @@ OAUTH2_PROVIDER = {
     "ID_TOKEN_EXPIRE_SECONDS": 600,
     "REFRESH_TOKEN_EXPIRE_SECONDS": 60 * 60 * 24 * 14,  # 14 days
     "ROTATE_REFRESH_TOKEN": True,
+    # Access tokens are signed JWTs (RFC 9068) that apps' APIs verify with the JWKS.
+    # Refresh tokens must stay random: oauthlib reuses the access-token generator
+    # for them unless one is set.
+    "ACCESS_TOKEN_GENERATOR": "accounts.access_tokens.jwt_access_token_generator",
+    "REFRESH_TOKEN_GENERATOR": "oauthlib.oauth2.rfc6749.tokens.random_token_generator",
 
     "ALLOWED_REDIRECT_URI_SCHEMES": ["http", "https"] if DEBUG else ["https"],
 

@@ -198,3 +198,64 @@ class SecurityTests(OIDCTestCase):
     def test_client_secret_is_stored_hashed(self):
         app = Application.objects.get(client_id=CLIENT_ID)
         self.assertNotEqual(app.client_secret, CLIENT_SECRET)
+
+
+class JWTAccessTokenTests(OIDCTestCase):
+    """Access tokens are RFC 9068 JWTs an app's API can verify with the JWKS alone."""
+
+    def jwks(self):
+        return jwk.JWKSet.from_json(self.client.get(reverse("oauth2_provider:jwks-info")).content.decode())
+
+    def tokens(self, **overrides):
+        code, verifier = self.get_code(**overrides)
+        response = self.exchange(code, verifier)
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_access_token_is_a_signed_jwt_verifiable_with_jwks(self):
+        body = self.tokens()
+        token = jwt.JWT(jwt=body["access_token"], key=self.jwks(), algs=["RS256"])
+        header, claims = json.loads(token.header), json.loads(token.claims)
+        self.assertEqual(header["typ"], "at+jwt")
+        self.assertEqual(claims["iss"], settings.OAUTH2_PROVIDER["OIDC_ISS_ENDPOINT"])
+        self.assertEqual(claims["sub"], str(self.user.pk))
+        self.assertEqual(claims["aud"], CLIENT_ID)
+        self.assertEqual(claims["client_id"], CLIENT_ID)
+        self.assertEqual(set(claims["scope"].split()), {"openid", "profile", "email"})
+        self.assertEqual(claims["exp"] - claims["iat"], body["expires_in"])
+        self.assertTrue(claims["jti"])
+
+    def test_access_token_carries_no_profile_data(self):
+        claims = json.loads(jwt.JWT(jwt=self.tokens()["access_token"], key=self.jwks()).claims)
+        for claim in ("email", "name", "given_name", "nonce"):
+            self.assertNotIn(claim, claims)
+
+    def test_refresh_token_stays_random(self):
+        refresh_token = self.tokens()["refresh_token"]
+        self.assertNotIn(".", refresh_token)
+        self.assertLess(len(refresh_token), 100)
+
+    def test_refresh_grant_issues_a_new_jwt_for_the_same_user(self):
+        body = self.tokens()
+        response = self.client.post(reverse("oauth2_provider:token"), {
+            "grant_type": "refresh_token",
+            "refresh_token": body["refresh_token"],
+            "client_id": CLIENT_ID,
+            "client_secret": CLIENT_SECRET,
+        })
+        self.assertEqual(response.status_code, 200)
+        refreshed = response.json()
+        self.assertNotEqual(refreshed["access_token"], body["access_token"])
+        self.assertNotEqual(refreshed["refresh_token"], body["refresh_token"])
+        claims = json.loads(jwt.JWT(jwt=refreshed["access_token"], key=self.jwks()).claims)
+        self.assertEqual(claims["sub"], str(self.user.pk))
+        self.assertEqual(claims["aud"], CLIENT_ID)
+
+    def test_revoked_access_token_is_refused_by_userinfo(self):
+        access_token = self.tokens()["access_token"]
+        self.client.logout()
+        self.client.post(reverse("oauth2_provider:revoke-token"), {
+            "token": access_token, "client_id": CLIENT_ID, "client_secret": CLIENT_SECRET,
+        })
+        response = self.client.get(reverse("oauth2_provider:user-info"), HTTP_AUTHORIZATION=f"Bearer {access_token}")
+        self.assertEqual(response.status_code, 401)
