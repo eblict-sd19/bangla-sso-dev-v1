@@ -9,6 +9,7 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema
 from rest_framework import serializers
 
 from accounts import views as auth
+from clients import activity
 from accounts.serializers import (
     EmailSerializer,
     EmailVerificationSerializer,
@@ -34,6 +35,16 @@ class IdPSessionScheme(OpenApiAuthenticationExtension):
 
     def get_security_definition(self, auto_schema):
         return {"type": "apiKey", "in": "cookie", "name": "idp_session"}
+
+
+class ClientCredentialsScheme(OpenApiAuthenticationExtension):
+    """A client service calling server to server: HTTP Basic with client_id:client_secret."""
+
+    target_class = "clients.authentication.ClientCredentialsAuthentication"
+    name = "clientCredentials"
+
+    def get_security_definition(self, auto_schema):
+        return {"type": "http", "scheme": "basic", "description": "client_id:client_secret of a confidential service."}
 
 
 def message(name):
@@ -206,3 +217,28 @@ extend_schema_view(get=extend_schema(tags=SECURITY, summary="Locked-out email + 
 extend_schema_view(get=extend_schema(
     tags=SECURITY, summary="Audit log", parameters=[query("user", "Only actions on this user id.")],
 ))(admin.AuditLogListView)
+extend_schema_view(get=extend_schema(
+    tags=SECURITY, summary="User activity: API calls users made to services",
+    description="Reported by the services (POST /api/clients/activity/). Newest first.",
+    parameters=[
+        query("user", "Only this user id (also finds deleted accounts)."),
+        query("email", "Only this user's email (full address)."),
+        query("service", "Only this service's client ID."),
+        query("method", "Only this HTTP method.", enum=list(activity.HTTP_METHODS)),
+        query("status", "A status code (e.g. 404) or a class: 2xx, 3xx, 4xx, 5xx."),
+    ],
+))(admin.UserActivityListView)
+
+# --- Client services (/api/clients/), server to server ---
+
+extend_schema_view(post=extend_schema(
+    tags=["client services"], summary="Report users' API calls (user activity)",
+    description=(
+        "Send batches of the API calls signed-in users made to your service (up to "
+        f"{activity.MAX_EVENTS_PER_BATCH} per request). Authenticate with HTTP Basic "
+        "(client_id:client_secret). Give each call a stable UUID `id`: resending a batch "
+        "after an error doesn't create duplicates. Don't send query strings or bodies."
+    ),
+    request=activity.ActivityBatchSerializer,
+    responses={200: inline_serializer("ActivityReceived", {"received": serializers.IntegerField()}), 400: ERRORS, 401: ERRORS},
+))(activity.ActivityIngestView)

@@ -6,6 +6,7 @@ from oauth2_provider.settings import oauth2_settings
 from rest_framework import serializers
 
 from accounts.models import LoginService, User
+from clients.models import UserActivity
 from clients.sessions import applications_signed_in
 
 from .lockouts import is_locked_out
@@ -140,6 +141,26 @@ class AuditLogSerializer(serializers.ModelSerializer):
             "id", "actor_email", "action", "target_user", "target_email", "target_label",
             "changes", "ip_address", "created_at",
         )
+
+
+class UserActivitySerializer(serializers.ModelSerializer):
+    """One API call a user made to a service, as that service reported it."""
+
+    service = serializers.SerializerMethodField(help_text='{"id", "name", "client_id"}; id is null if the service was deleted.')
+    user = serializers.SerializerMethodField(help_text='{"id", "email", "name"}; null if the account was deleted (sub remains).')
+
+    class Meta:
+        model = UserActivity
+        fields = ("id", "occurred_at", "service", "user", "sub", "ip_address", "method", "path", "status")
+
+    def get_service(self, row) -> dict:
+        name = row.application.name if row.application else row.service_name
+        return {"id": row.application_id, "name": name, "client_id": row.client_id}
+
+    def get_user(self, row) -> dict | None:
+        if row.user is None:
+            return None
+        return {"id": str(row.user.pk), "email": row.user.email, "name": row.user.get_full_name()}
 
 
 # --- Services (OIDC client applications) ---

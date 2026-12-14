@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, time, timedelta
 
 from axes.models import AccessFailureLog, AccessLog
@@ -18,7 +19,8 @@ from accounts.emails import send_password_reset_email
 from accounts.models import User
 from accounts.serializers import password_errors
 from accounts.services import unlock_user
-from clients.models import BackchannelLogoutDelivery, ClientLogoutConfig
+from clients.activity import HTTP_METHODS
+from clients.models import BackchannelLogoutDelivery, ClientLogoutConfig, UserActivity
 from clients.sessions import end_idp_sessions, end_sso_session
 
 from .audit import record, record_service
@@ -40,6 +42,7 @@ from .serializers import (
     ServiceSerializer,
     ServiceUserCountsQuerySerializer,
     ServiceWriteSerializer,
+    UserActivitySerializer,
 )
 
 
@@ -475,3 +478,47 @@ class AuditLogListView(AdminListView):
             queryset = queryset.filter(target_user_id=user_id)
         return queryset
 
+
+STATUS_CLASSES = ("2xx", "3xx", "4xx", "5xx")
+
+
+class UserActivityListView(AdminListView):
+    """API calls users made to services, as the services reported them. Newest first."""
+
+    serializer_class = UserActivitySerializer
+
+    def get_queryset(self):
+        queryset = UserActivity.objects.select_related("user", "application")
+        params = self.request.query_params
+        errors = {}
+
+        user_id = params.get("user", "").strip()
+        if user_id:
+            try:
+                queryset = queryset.filter(sub=uuid.UUID(user_id))
+            except ValueError:
+                errors["user"] = "Must be a user id."
+        email = params.get("email", "").strip()
+        if email:
+            queryset = queryset.filter(user__email__iexact=email)
+        service = params.get("service", "").strip()
+        if service:
+            queryset = queryset.filter(client_id=service)
+        method = params.get("method", "").strip().upper()
+        if method:
+            if method in HTTP_METHODS:
+                queryset = queryset.filter(method=method)
+            else:
+                errors["method"] = f"Must be one of {', '.join(HTTP_METHODS)}."
+        status_param = params.get("status", "").strip().lower()
+        if status_param in STATUS_CLASSES:
+            low = int(status_param[0]) * 100
+            queryset = queryset.filter(status__gte=low, status__lt=low + 100)
+        elif status_param.isdigit():
+            queryset = queryset.filter(status=int(status_param))
+        elif status_param:
+            errors["status"] = "Must be a status code (e.g. 404) or a class: 2xx, 3xx, 4xx, 5xx."
+
+        if errors:
+            raise ValidationError(errors)
+        return queryset

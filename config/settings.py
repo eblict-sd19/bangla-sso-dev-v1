@@ -177,7 +177,7 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "SSO Identity Provider API",
     "DESCRIPTION": (
-        "Auth API (/api/auth/) and admin dashboard API (/api/admin/). "
+        "Auth API (/api/auth/), admin dashboard API (/api/admin/) and the client services API (/api/clients/). "
         "OIDC endpoints (/o/...) are described by /o/.well-known/openid-configuration."
     ),
     "VERSION": "1.0.0",

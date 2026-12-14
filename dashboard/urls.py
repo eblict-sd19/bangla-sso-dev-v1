@@ -19,4 +19,5 @@ urlpatterns = [
     path("login-activity/", views.LoginActivityView.as_view(), name="login-activity"),
     path("lockouts/", views.LockoutListView.as_view(), name="lockouts"),
     path("audit-log/", views.AuditLogListView.as_view(), name="audit-log"),
+    path("user-activity/", views.UserActivityListView.as_view(), name="user-activity"),
 ]
