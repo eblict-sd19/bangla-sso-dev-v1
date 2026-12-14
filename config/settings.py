@@ -47,6 +47,8 @@ INSTALLED_APPS = [
     "axes",
     "oauth2_provider",
     "clients",
+    "dashboard",
+    "drf_spectacular",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -164,10 +166,26 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_THROTTLE_RATES": {
         "auth-email": "5/hour",    # endpoints that send email
         "auth-token": "30/hour",   # endpoints that check emailed tokens
     },
+}
+
+# --- API docs (Swagger) at /api/docs/ ---
+SPECTACULAR_SETTINGS = {
+    "TITLE": "SSO Identity Provider API",
+    "DESCRIPTION": (
+        "Auth API (/api/auth/) and admin dashboard API (/api/admin/). "
+        "OIDC endpoints (/o/...) are described by /o/.well-known/openid-configuration."
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SCHEMA_PATH_PREFIX": "/api/",
+    "SERVE_PERMISSIONS": ["dashboard.permissions.IsAdmin"],  # staff only: log in first
+    "COMPONENT_SPLIT_REQUEST": True,
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": True, "displayRequestDuration": True},
 }
 
 # --- Brute-force protection (django-axes) ---
@@ -177,6 +195,7 @@ AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
 AXES_RESET_ON_SUCCESS = True
 AXES_USERNAME_CALLABLE = "accounts.axes.get_axes_username"
 AXES_LOCKOUT_CALLABLE = "accounts.axes.lockout_response"
+AXES_ENABLE_ACCESS_FAILURE_LOG = True   # keep a history of failed logins for the admin dashboard
 AXES_USERNAME_FORM_FIELD = "username"   # Django's auth form always uses "username", even for email login
 
 
